@@ -86,6 +86,7 @@ function editProduct(product) {
   cancelBtn.classList.remove('hidden');
 }
 
+
 async function deleteProduct(id) {
   await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
   fetchProducts();
