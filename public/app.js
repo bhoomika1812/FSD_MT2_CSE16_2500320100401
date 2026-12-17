@@ -1,5 +1,7 @@
-const API_URL = '/api/products';
+const PRODUCTS_API = '/api/products';
+const CART_API = '/api/cart';
 
+// Product DOM elements
 const form = document.getElementById('product-form');
 const productList = document.getElementById('product-list');
 const formTitle = document.getElementById('form-title');
@@ -13,10 +15,21 @@ const priceInput = document.getElementById('price');
 const stockInput = document.getElementById('stock');
 const descInput = document.getElementById('description');
 
+// Cart DOM elements
+const cartForm = document.getElementById('cart-form');
+const cartUserInput = document.getElementById('cartUserName');
+const cartProductSelect = document.getElementById('cartProductId');
+const cartQtyInput = document.getElementById('cartQuantity');
+const cartList = document.getElementById('cart-list');
+const cartTotalEl = document.getElementById('cart-total');
+const cartMessageEl = document.getElementById('cart-message');
+
+// --- MODULE 1: PRODUCTS ---
 async function fetchProducts() {
-  const res = await fetch(API_URL);
+  const res = await fetch(PRODUCTS_API);
   const products = await res.json();
   renderProducts(products);
+  populateProductDropdown(products);
 }
 
 function renderProducts(products) {
@@ -30,11 +43,11 @@ function renderProducts(products) {
       (p) => `
       <tr>
         <td>${p.id}</td>
-        <td>${p.productName}</td>
-        <td>${p.category}</td>
+        <td>${escapeHtml(p.productName)}</td>
+        <td>${escapeHtml(p.category)}</td>
         <td>₹${p.price}</td>
         <td>${p.stock}</td>
-        <td>${p.description || '-'}</td>
+        <td>${escapeHtml(p.description || '-')}</td>
         <td>${new Date(p.createdAt).toLocaleDateString()}</td>
         <td>
           <button class="small" onclick='editProduct(${JSON.stringify(p)})'>Edit</button>
@@ -44,6 +57,21 @@ function renderProducts(products) {
     `
     )
     .join('');
+}
+
+function populateProductDropdown(products) {
+  const selectedValue = cartProductSelect.value;
+  cartProductSelect.innerHTML =
+    '<option value="">Select a product</option>' +
+    products
+      .map(
+        (p) =>
+          `<option value="${p.id}">${escapeHtml(p.productName)} (₹${p.price}, Stock: ${p.stock})</option>`
+      )
+      .join('');
+  if (selectedValue) {
+    cartProductSelect.value = selectedValue;
+  }
 }
 
 form.addEventListener('submit', async (e) => {
@@ -59,7 +87,7 @@ form.addEventListener('submit', async (e) => {
 
   const id = idInput.value;
   const method = id ? 'PUT' : 'POST';
-  const url = id ? `${API_URL}/${id}` : API_URL;
+  const url = id ? `${PRODUCTS_API}/${id}` : PRODUCTS_API;
 
   const res = await fetch(url, {
     method,
@@ -70,6 +98,7 @@ form.addEventListener('submit', async (e) => {
   if (res.ok) {
     resetForm();
     fetchProducts();
+    fetchCart();
   }
 });
 
@@ -86,10 +115,10 @@ function editProduct(product) {
   cancelBtn.classList.remove('hidden');
 }
 
-
 async function deleteProduct(id) {
-  await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+  await fetch(`${PRODUCTS_API}/${id}`, { method: 'DELETE' });
   fetchProducts();
+  fetchCart();
 }
 
 function resetForm() {
@@ -102,4 +131,112 @@ function resetForm() {
 
 cancelBtn.addEventListener('click', resetForm);
 
+// --- MODULE 2: SHOPPING CART ---
+async function fetchCart() {
+  const res = await fetch(CART_API);
+  const data = await res.json();
+  renderCart(data.items || [], data.totalAmount || 0);
+}
+
+function renderCart(items, totalAmount) {
+  if (!items.length) {
+    cartList.innerHTML = '<tr><td colspan="8">Your cart is empty.</td></tr>';
+    cartTotalEl.textContent = '0';
+    return;
+  }
+
+  cartList.innerHTML = items
+    .map(
+      (item) => `
+      <tr>
+        <td>${item.id}</td>
+        <td>${escapeHtml(item.userName)}</td>
+        <td>${escapeHtml(item.productName)}</td>
+        <td>₹${item.price}</td>
+        <td>
+          <input
+            type="number"
+            min="1"
+            value="${item.quantity}"
+            id="qty-${item.id}"
+            class="qty-input"
+          />
+        </td>
+        <td>₹${item.subtotal}</td>
+        <td>${new Date(item.addedAt).toLocaleDateString()}</td>
+        <td>
+          <button class="small" onclick="updateCartQty(${item.id})">Update</button>
+          <button class="small danger" onclick="removeCartItem(${item.id})">Remove</button>
+        </td>
+      </tr>
+    `
+    )
+    .join('');
+
+  cartTotalEl.textContent = totalAmount;
+}
+
+cartForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  cartMessageEl.textContent = '';
+
+  const payload = {
+    userName: cartUserInput.value.trim(),
+    productId: cartProductSelect.value,
+    quantity: Number(cartQtyInput.value)
+  };
+
+  const res = await fetch(CART_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    cartMessageEl.textContent = data.message || 'Could not add item to cart.';
+    return;
+  }
+
+  cartQtyInput.value = 1;
+  fetchCart();
+});
+
+async function updateCartQty(cartItemId) {
+  cartMessageEl.textContent = '';
+  const qtyInput = document.getElementById(`qty-${cartItemId}`);
+  const quantity = Number(qtyInput.value);
+
+  const res = await fetch(`${CART_API}/${cartItemId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quantity })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    cartMessageEl.textContent = data.message || 'Could not update quantity.';
+    fetchCart();
+    return;
+  }
+
+  fetchCart();
+}
+
+async function removeCartItem(cartItemId) {
+  cartMessageEl.textContent = '';
+  await fetch(`${CART_API}/${cartItemId}`, { method: 'DELETE' });
+  fetchCart();
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Initial load
 fetchProducts();
+fetchCart();

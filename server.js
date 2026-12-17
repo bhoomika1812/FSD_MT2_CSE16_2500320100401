@@ -3,6 +3,7 @@ const cors = require('cors');
 const path = require('path');
 
 const productRoutes = require('./routes/productRoutes');
+const cartRoutes = require('./routes/cartRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,6 +15,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // API Routes
 app.use('/api/products', productRoutes);
+app.use('/api/cart', cartRoutes);
 
 // Health check
 app.get('/api', (req, res) => {

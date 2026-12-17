@@ -80,4 +80,6 @@ router.delete('/:id', (req, res) => {
   res.status(200).json({ message: 'Product deleted', product: deleted[0] });
 });
 
+router.products = products;
+
 module.exports = router;
