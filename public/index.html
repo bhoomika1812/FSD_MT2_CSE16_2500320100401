@@ -10,7 +10,7 @@
   <div class="container">
     <header>
       <h1>E-Commerce Management System</h1>
-      <p>Module 1: Product Management &bull; Module 2: Shopping Cart Management</p>
+      <p>Module 1: Products &bull; Module 2: Shopping Cart &bull; Module 3: Orders</p>
     </header>
 
     <!-- Module 1: Product Form -->
@@ -116,6 +116,41 @@
 
       <div class="cart-summary">
         <strong>Cart Total: ₹<span id="cart-total">0</span></strong>
+      </div>
+    </section>
+
+    <!-- Module 3: Order Management -->
+    <section class="card">
+      <h2>Orders</h2>
+      <form id="order-form" class="cart-form">
+        <div class="grid">
+          <div class="field">
+            <label for="orderUserName">Place Order For User Name *</label>
+            <input type="text" id="orderUserName" placeholder="e.g. bhoomika" required />
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit">Place Order</button>
+        </div>
+      </form>
+
+      <p id="order-message" class="status-msg"></p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>User Name</th>
+              <th>Products</th>
+              <th>Total Amount</th>
+              <th>Order Status</th>
+              <th>Order Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="order-list"></tbody>
+        </table>
       </div>
     </section>
   </div>

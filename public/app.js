@@ -1,5 +1,6 @@
 const PRODUCTS_API = '/api/products';
 const CART_API = '/api/cart';
+const ORDERS_API = '/api/orders';
 
 // Product DOM elements
 const form = document.getElementById('product-form');
@@ -23,6 +24,12 @@ const cartQtyInput = document.getElementById('cartQuantity');
 const cartList = document.getElementById('cart-list');
 const cartTotalEl = document.getElementById('cart-total');
 const cartMessageEl = document.getElementById('cart-message');
+
+// Order DOM elements
+const orderForm = document.getElementById('order-form');
+const orderUserInput = document.getElementById('orderUserName');
+const orderList = document.getElementById('order-list');
+const orderMessageEl = document.getElementById('order-message');
 
 // --- MODULE 1: PRODUCTS ---
 async function fetchProducts() {
@@ -229,6 +236,105 @@ async function removeCartItem(cartItemId) {
   fetchCart();
 }
 
+// --- MODULE 3: ORDERS ---
+async function fetchOrders() {
+  const res = await fetch(ORDERS_API);
+  const orders = await res.json();
+  renderOrders(orders);
+}
+
+function renderOrders(orders) {
+  if (!orders.length) {
+    orderList.innerHTML = '<tr><td colspan="7">No orders placed yet.</td></tr>';
+    return;
+  }
+
+  const statuses = ['Placed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+
+  orderList.innerHTML = orders
+    .map((o) => {
+      const itemsHtml = (o.products || [])
+        .map(
+          (item) =>
+            `<li>${escapeHtml(item.productName)} &times; ${item.quantity} (₹${item.subtotal})</li>`
+        )
+        .join('');
+
+      const optionsHtml = statuses
+        .map(
+          (st) =>
+            `<option value="${st}" ${o.orderStatus === st ? 'selected' : ''}>${st}</option>`
+        )
+        .join('');
+
+      return `
+        <tr>
+          <td>${o.id}</td>
+          <td>${escapeHtml(o.userName)}</td>
+          <td><ul class="order-items-list">${itemsHtml}</ul></td>
+          <td>₹${o.totalAmount}</td>
+          <td>${escapeHtml(o.orderStatus)}</td>
+          <td>${new Date(o.orderDate).toLocaleDateString()}</td>
+          <td>
+            <select id="status-${o.id}" class="status-select">${optionsHtml}</select>
+            <button class="small" onclick="updateOrderStatus(${o.id})">Save</button>
+            <button class="small danger" onclick="deleteOrder(${o.id})">Delete</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+orderForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  orderMessageEl.textContent = '';
+
+  const userName = orderUserInput.value.trim();
+  const res = await fetch(ORDERS_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userName })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    orderMessageEl.textContent = data.message || 'Could not place order.';
+    return;
+  }
+
+  orderUserInput.value = '';
+  fetchProducts();
+  fetchCart();
+  fetchOrders();
+});
+
+async function updateOrderStatus(orderId) {
+  orderMessageEl.textContent = '';
+  const selectEl = document.getElementById(`status-${orderId}`);
+  const orderStatus = selectEl.value;
+
+  const res = await fetch(`${ORDERS_API}/${orderId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderStatus })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    orderMessageEl.textContent = data.message || 'Could not update order status.';
+    return;
+  }
+
+  fetchOrders();
+}
+
+async function deleteOrder(orderId) {
+  orderMessageEl.textContent = '';
+  await fetch(`${ORDERS_API}/${orderId}`, { method: 'DELETE' });
+  fetchOrders();
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -240,3 +346,4 @@ function escapeHtml(str) {
 // Initial load
 fetchProducts();
 fetchCart();
+fetchOrders();
