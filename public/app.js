@@ -314,7 +314,7 @@ async function updateOrderStatus(orderId) {
   const selectEl = document.getElementById(`status-${orderId}`);
   const orderStatus = selectEl.value;
 
-  const res = await fetch(`${ORDERS_API}/${orderId}`, {
+  const res = await fetch(`${ORDERS_API}/${orderId}/status`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ orderStatus })

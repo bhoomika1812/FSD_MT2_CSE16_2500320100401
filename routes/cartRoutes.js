@@ -1,23 +1,17 @@
 const express = require('express');
 const router = express.Router();
-const productRoutes = require('./productRoutes');
+const CartItem = require('../models/CartItem');
+const Product = require('../models/Product');
 
-// Temporary in-memory cart storage (replace with MongoDB/Mongoose later)
-let cartItems = [];
-let nextCartId = 1;
-
-// Helper to enrich cart items with product details & subtotal
 function formatCartItem(item) {
-  const product = productRoutes.products.find(
-    (p) => String(p.id) === String(item.productId)
-  );
+  const product = item.productId && typeof item.productId === 'object' ? item.productId : null;
   const price = product ? Number(product.price) : 0;
   const quantity = Number(item.quantity);
 
   return {
-    id: item.id,
+    id: item._id.toString(),
     userName: item.userName,
-    productId: item.productId,
+    productId: product ? product._id.toString() : item.productId,
     productName: product ? product.productName : 'Product not found',
     category: product ? product.category : '-',
     price,
@@ -28,111 +22,112 @@ function formatCartItem(item) {
   };
 }
 
-// GET all cart items (optional filter by ?userName=...)
-router.get('/', (req, res) => {
-  const { userName } = req.query;
-  const filtered = userName
-    ? cartItems.filter((item) => item.userName.toLowerCase() === String(userName).toLowerCase())
-    : cartItems;
+// GET /api/cart/:userName (matches teacher sheet)
+router.get('/:userName', async (req, res) => {
+  try {
+    const userName = req.params.userName.trim();
+    const items = await CartItem.find({
+      userName: new RegExp(`^${userName}$`, 'i')
+    })
+      .populate('productId')
+      .sort({ addedAt: -1 });
 
-  const formatted = filtered.map(formatCartItem);
-  const totalAmount = formatted.reduce((sum, item) => sum + item.subtotal, 0);
+    const formatted = items.map(formatCartItem);
+    const totalAmount = formatted.reduce((sum, item) => sum + item.subtotal, 0);
 
-  res.status(200).json({
-    items: formatted,
-    totalAmount: Number(totalAmount.toFixed(2))
-  });
+    res.status(200).json({
+      userName,
+      items: formatted,
+      totalAmount: Number(totalAmount.toFixed(2))
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
-// POST add item to cart (or increment quantity if same userName + productId exists)
-router.post('/', (req, res) => {
-  const { userName, productId, quantity } = req.body;
-  const qty = Number(quantity);
-
-  if (!userName || !String(userName).trim() || productId === undefined || productId === '' || !Number.isFinite(qty) || qty < 1) {
-    return res.status(400).json({
-      message: 'userName, productId, and a valid quantity (>= 1) are required'
-    });
+// Optional GET /api/cart for convenience
+router.get('/', async (req, res) => {
+  try {
+    const items = await CartItem.find().populate('productId').sort({ addedAt: -1 });
+    const formatted = items.map(formatCartItem);
+    const totalAmount = formatted.reduce((sum, item) => sum + item.subtotal, 0);
+    res.status(200).json({ items: formatted, totalAmount: Number(totalAmount.toFixed(2)) });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
+});
 
-  const product = productRoutes.products.find(
-    (p) => String(p.id) === String(productId)
-  );
-  if (!product) {
-    return res.status(404).json({ message: 'Referenced product does not exist' });
-  }
-
-  const existing = cartItems.find(
-    (item) =>
-      item.userName.toLowerCase() === String(userName).trim().toLowerCase() &&
-      String(item.productId) === String(productId)
-  );
-
-  if (existing) {
-    const updatedQty = existing.quantity + qty;
-    if (product.stock < updatedQty) {
+router.post('/', async (req, res) => {
+  try {
+    const { userName, productId, quantity } = req.body;
+    const qty = Number(quantity);
+    if (!userName || !String(userName).trim() || !productId || !Number.isFinite(qty) || qty < 1) {
       return res.status(400).json({
-        message: `Insufficient stock. Available stock: ${product.stock}`
+        message: 'userName, productId, and a valid quantity (>= 1) are required'
       });
     }
-    existing.quantity = updatedQty;
-    return res.status(200).json(formatCartItem(existing));
-  }
 
-  if (product.stock < qty) {
-    return res.status(400).json({
-      message: `Insufficient stock. Available stock: ${product.stock}`
+    const product = await Product.findById(productId);
+    if (!product) return res.status(404).json({ message: 'Referenced product does not exist' });
+
+    const normalizedUser = String(userName).trim();
+    const existing = await CartItem.findOne({
+      userName: new RegExp(`^${normalizedUser}$`, 'i'),
+      productId
     });
+
+    if (existing) {
+      const updatedQty = existing.quantity + qty;
+      if (product.stock < updatedQty) {
+        return res.status(400).json({ message: `Insufficient stock. Available stock: ${product.stock}` });
+      }
+      existing.quantity = updatedQty;
+      await existing.save();
+      await existing.populate('productId');
+      return res.status(200).json(formatCartItem(existing));
+    }
+
+    if (product.stock < qty) {
+      return res.status(400).json({ message: `Insufficient stock. Available stock: ${product.stock}` });
+    }
+
+    const newItem = await CartItem.create({ userName: normalizedUser, productId, quantity: qty });
+    await newItem.populate('productId');
+    res.status(201).json(formatCartItem(newItem));
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
-
-  const newItem = {
-    id: nextCartId++,
-    userName: String(userName).trim(),
-    productId: Number.isNaN(Number(productId)) ? String(productId) : Number(productId),
-    quantity: qty,
-    addedAt: new Date().toISOString()
-  };
-
-  cartItems.push(newItem);
-  res.status(201).json(formatCartItem(newItem));
 });
 
-// PUT update cart item quantity
-router.put('/:id', (req, res) => {
-  const item = cartItems.find((c) => c.id === parseInt(req.params.id, 10));
-  if (!item) {
-    return res.status(404).json({ message: 'Cart item not found' });
-  }
+router.put('/:id', async (req, res) => {
+  try {
+    const qty = Number(req.body.quantity);
+    if (!Number.isFinite(qty) || qty < 1) {
+      return res.status(400).json({ message: 'Quantity must be at least 1' });
+    }
 
-  const qty = Number(req.body.quantity);
-  if (!Number.isFinite(qty) || qty < 1) {
-    return res.status(400).json({ message: 'Quantity must be at least 1' });
-  }
+    const item = await CartItem.findById(req.params.id).populate('productId');
+    if (!item) return res.status(404).json({ message: 'Cart item not found' });
+    if (item.productId && item.productId.stock < qty) {
+      return res.status(400).json({ message: `Insufficient stock. Available stock: ${item.productId.stock}` });
+    }
 
-  const product = productRoutes.products.find(
-    (p) => String(p.id) === String(item.productId)
-  );
-  if (product && product.stock < qty) {
-    return res.status(400).json({
-      message: `Insufficient stock. Available stock: ${product.stock}`
-    });
+    item.quantity = qty;
+    await item.save();
+    res.status(200).json(formatCartItem(item));
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
-
-  item.quantity = qty;
-  res.status(200).json(formatCartItem(item));
 });
 
-// DELETE remove item from cart
-router.delete('/:id', (req, res) => {
-  const index = cartItems.findIndex((c) => c.id === parseInt(req.params.id, 10));
-  if (index === -1) {
-    return res.status(404).json({ message: 'Cart item not found' });
+router.delete('/:id', async (req, res) => {
+  try {
+    const removed = await CartItem.findByIdAndDelete(req.params.id).populate('productId');
+    if (!removed) return res.status(404).json({ message: 'Cart item not found' });
+    res.status(200).json({ message: 'Item removed from cart', item: formatCartItem(removed) });
+  } catch (err) {
+    res.status(400).json({ message: 'Invalid cart item ID' });
   }
-
-  const [removed] = cartItems.splice(index, 1);
-  res.status(200).json({ message: 'Item removed from cart', item: formatCartItem(removed) });
 });
-
-router.cartItems = cartItems;
 
 module.exports = router;
