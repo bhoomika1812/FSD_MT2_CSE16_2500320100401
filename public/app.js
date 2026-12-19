@@ -58,7 +58,7 @@ function renderProducts(products) {
         <td>${new Date(p.createdAt).toLocaleDateString()}</td>
         <td>
           <button class="small" onclick='editProduct(${JSON.stringify(p)})'>Edit</button>
-          <button class="small danger" onclick="deleteProduct(${p.id})">Delete</button>
+          <button class="small danger" onclick="deleteProduct('${p.id}')">Delete</button>
         </td>
       </tr>
     `
@@ -139,8 +139,9 @@ function resetForm() {
 cancelBtn.addEventListener('click', resetForm);
 
 // --- MODULE 2: SHOPPING CART ---
-async function fetchCart() {
-  const res = await fetch(CART_API);
+async function fetchCart(userName = '') {
+  const url = userName ? `${CART_API}/${encodeURIComponent(userName)}` : CART_API;
+  const res = await fetch(url);
   const data = await res.json();
   renderCart(data.items || [], data.totalAmount || 0);
 }
@@ -172,8 +173,8 @@ function renderCart(items, totalAmount) {
         <td>₹${item.subtotal}</td>
         <td>${new Date(item.addedAt).toLocaleDateString()}</td>
         <td>
-          <button class="small" onclick="updateCartQty(${item.id})">Update</button>
-          <button class="small danger" onclick="removeCartItem(${item.id})">Remove</button>
+          <button class="small" onclick="updateCartQty('${item.id}')">Update</button>
+          <button class="small danger" onclick="removeCartItem('${item.id}')">Remove</button>
         </td>
       </tr>
     `
@@ -277,8 +278,8 @@ function renderOrders(orders) {
           <td>${new Date(o.orderDate).toLocaleDateString()}</td>
           <td>
             <select id="status-${o.id}" class="status-select">${optionsHtml}</select>
-            <button class="small" onclick="updateOrderStatus(${o.id})">Save</button>
-            <button class="small danger" onclick="deleteOrder(${o.id})">Delete</button>
+            <button class="small" onclick="updateOrderStatus('${o.id}')">Save</button>
+            <button class="small danger" onclick="deleteOrder('${o.id}')">Delete</button>
           </td>
         </tr>
       `;
